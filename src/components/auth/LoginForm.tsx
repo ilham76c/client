@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
@@ -8,6 +8,8 @@ import { signIn } from 'next-auth/react';
 import AuthLayout from './AuthLayout';
 import AuthField from './AuthField';
 import OAuthButtons from './OAuthButtons';
+
+import { getDeviceId } from '@/lib/helpers/device';
 
 // next-auth mengirim kode error lewat ?error=... — dipetakan ke instruksi
 // yang jelas, bukan kode mentah.
@@ -48,6 +50,10 @@ export default function LoginForm() {
   );
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    getDeviceId();
+  }, []);
+
   function validate() {
     const next: typeof errors = {};
     if (!EMAIL_PATTERN.test(email.trim()))
@@ -62,11 +68,14 @@ export default function LoginForm() {
     setFormError(null);
     if (!validate()) return;
 
+    const deviceId = getDeviceId();
+
     setLoading(true);
     const result = await signIn('credentials', {
       redirect: false,
       email: email.trim(),
       password,
+      deviceId,
       callbackUrl,
     });
     setLoading(false);

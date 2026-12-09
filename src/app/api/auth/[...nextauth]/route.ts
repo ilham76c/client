@@ -28,6 +28,7 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         email: {},
         password: {},
+        deviceId: {},
       },
 
       async authorize(credentials) {
@@ -40,7 +41,11 @@ export const authOptions: NextAuthOptions = {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(credentials),
+          body: JSON.stringify({
+            email: credentials.email,
+            password: credentials.password,
+            device_id: credentials.deviceId,
+          }),
         });
 
         if (!res.ok) return null;
