@@ -1,5 +1,6 @@
 import NextAuth, { type NextAuthOptions } from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
+import GithubProvider from 'next-auth/providers/github';
 import CredentialsProvider from 'next-auth/providers/credentials';
 
 const API_URL = process.env.API_URL!;
@@ -21,6 +22,17 @@ export const authOptions: NextAuthOptions = {
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+    }),
+
+    GithubProvider({
+      clientId: process.env.GITHUB_CLIENT_ID!,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET!,
+      issuer: 'https://github.com/login/oauth',
+      authorization: {
+        params: {
+          scope: 'read:user user:email',
+        },
+      },
     }),
 
     CredentialsProvider({
@@ -109,6 +121,45 @@ export const authOptions: NextAuthOptions = {
         token.user = data.user ?? null;
       }
 
+      // GitHub OAuth: kirim Access Token ke Go Auth Service.
+      if (account?.provider === 'github' && account.access_token) {
+        const res = await fetch(`${API_URL}/auth/oauth`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            provider: 'github',
+            access_token: account.access_token,
+          }),
+        });
+
+        if (!res.ok) {
+          const errorBody = await res.json().catch(() => null);
+
+          if (res.status === 409) {
+            const error = String(errorBody?.error ?? '');
+
+            if (error.includes('not verified')) {
+              throw new Error('OAuthAccountNotVerified');
+            }
+
+            if (error.includes('already registered')) {
+              throw new Error('OAuthAccountAlreadyRegistered');
+            }
+          }
+
+          throw new Error('GitHub OAuth authentication failed');
+        }
+
+        const data = await res.json();
+
+        token.accessToken = data.access_token;
+        token.refreshToken = data.refresh_token;
+        token.expiresIn = data.expires_in;
+        token.user = data.user ?? null;
+      }
+
       // Credentials login.
       if (account?.provider === 'credentials' && user) {
         const data = user as any;
@@ -118,13 +169,25 @@ export const authOptions: NextAuthOptions = {
         token.expiresIn = data.expires_in;
         token.user = data.user;
       }
+      console.log('[NextAuth JWT]', {
+        provider: account?.provider,
+        hasUser: !!token.user,
+        hasAccessToken: !!token.accessToken,
+      });
 
       return token;
     },
 
     async session({ session, token }) {
-      // Jangan mengekspos access token maupun refresh token ke browser.
-      session.user = token.user as any;
+      console.log('[NextAuth Session]', {
+        hasTokenUser: !!token.user,
+        tokenUser: token.user,
+        hasAccessToken: !!token.accessToken,
+      });
+
+      if (token.user) {
+        session.user = token.user as any;
+      }
 
       return session;
     },
