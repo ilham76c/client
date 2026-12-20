@@ -1,47 +1,72 @@
-import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
+import { NextRequest, NextResponse } from 'next/server';
 
 const API_URL = process.env.NEXT_PUBLIC_API_BASE_URL!;
-const API_VERSION = process.env.NEXT_PUBLIC_API_VERSION || '';
 
-async function proxyRequest(req: NextRequest) {
+async function handler(
+  request: NextRequest,
+  context: { params: Promise<{ path: string[] }> },
+) {
   const token = await getToken({
-    req,
+    req: request,
     secret: process.env.NEXTAUTH_SECRET,
   });
 
   if (!token?.accessToken) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json(
+      { detail: 'Authentication required' },
+      { status: 401 },
+    );
   }
 
-  const path = req.nextUrl.pathname.replace('/api/backend', '');
-  const query = req.nextUrl.search;
+  const { path } = await context.params;
 
-  const response = await fetch(`${API_URL}${API_VERSION}${path}${query}`, {
-    method: req.method,
-    headers: {
-      Authorization: `Bearer ${token.accessToken}`,
-      ...(req.headers.get('content-type')
-        ? { 'Content-Type': req.headers.get('content-type')! }
-        : {}),
-    },
-    body: ['GET', 'HEAD'].includes(req.method)
+  const url = `${API_URL}/api/v1/${path.join('/')}${request.nextUrl.search}`;
+
+  const headers = new Headers({
+    Authorization: `Bearer ${token.accessToken}`,
+  });
+
+  const contentType = request.headers.get('content-type');
+
+  if (contentType) {
+    headers.set('Content-Type', contentType);
+  }
+
+  const body =
+    request.method === 'GET' || request.method === 'HEAD'
       ? undefined
-      : await req.arrayBuffer(),
-    cache: 'no-store',
-  });
+      : await request.arrayBuffer();
 
-  return new NextResponse(response.body, {
-    status: response.status,
-    headers: {
-      'Content-Type':
-        response.headers.get('content-type') || 'application/json',
-    },
-  });
+  try {
+    const response = await fetch(url, {
+      method: request.method,
+      headers,
+      body,
+      cache: 'no-store',
+    });
+
+    return new Response(response.body, {
+      status: response.status,
+      headers: {
+        'Content-Type':
+          response.headers.get('content-type') ?? 'application/json',
+      },
+    });
+  } catch (error) {
+    console.error('[Backend Proxy] Error:', error);
+
+    return NextResponse.json(
+      { detail: 'Backend service unavailable' },
+      { status: 502 },
+    );
+  }
 }
 
-export const GET = proxyRequest;
-export const POST = proxyRequest;
-export const PUT = proxyRequest;
-export const PATCH = proxyRequest;
-export const DELETE = proxyRequest;
+export {
+  handler as GET,
+  handler as POST,
+  handler as PUT,
+  handler as PATCH,
+  handler as DELETE,
+};

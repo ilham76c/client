@@ -169,22 +169,11 @@ export const authOptions: NextAuthOptions = {
         token.expiresIn = data.expires_in;
         token.user = data.user;
       }
-      console.log('[NextAuth JWT]', {
-        provider: account?.provider,
-        hasUser: !!token.user,
-        hasAccessToken: !!token.accessToken,
-      });
 
       return token;
     },
 
     async session({ session, token }) {
-      console.log('[NextAuth Session]', {
-        hasTokenUser: !!token.user,
-        tokenUser: token.user,
-        hasAccessToken: !!token.accessToken,
-      });
-
       if (token.user) {
         session.user = token.user as any;
       }
